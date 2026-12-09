@@ -1,0 +1,36 @@
+﻿# Dependencies
+node_modules/
+**/node_modules/
+.venv/
+venv/
+__pycache__/
+
+# Build output
+dist/
+build/
+target/
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+application-local.properties
+*.pem
+*.key
+
+# IDE and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Local database backups and generated data
+database-backups/
+
+# Private face-recognition data
+face-recognition-module/dataset/
+face-recognition-module/trainer/trainer.yml

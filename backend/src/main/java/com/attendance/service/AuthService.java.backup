@@ -1,0 +1,204 @@
+
+package com.attendance.service;
+
+import com.attendance.dto.ForgotPasswordRequest;
+import com.attendance.dto.CurrentUserResponse;
+import com.attendance.dto.LoginRequest;
+import com.attendance.dto.RegisterRequest;
+import com.attendance.entity.Faculty;
+import com.attendance.entity.Student;
+import com.attendance.entity.User;
+import com.attendance.enums.Role;
+import com.attendance.exception.ResourceNotFoundException;
+import com.attendance.repository.FacultyRepository;
+import com.attendance.repository.StudentRepository;
+import com.attendance.repository.UserRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
+
+@Service
+public class AuthService {
+
+    private final UserRepository userRepository;
+    private final StudentRepository studentRepository;
+    private final FacultyRepository facultyRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    public AuthService(
+            UserRepository userRepository,
+            StudentRepository studentRepository,
+            FacultyRepository facultyRepository,
+            PasswordEncoder passwordEncoder) {
+
+        this.userRepository = userRepository;
+        this.studentRepository = studentRepository;
+        this.facultyRepository = facultyRepository;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    public User register(RegisterRequest request) {
+
+        User user = new User();
+
+        user.setName(request.getName());
+        user.setEmail(request.getEmail().trim().toLowerCase(Locale.ROOT));
+        user.setPassword(passwordEncoder.encode(request.getPassword()));
+        user.setRole(request.getRole());
+
+        return userRepository.save(user);
+    }
+
+    public User login(LoginRequest request) {
+
+        String email = request.getEmail().trim()
+                .toLowerCase(Locale.ROOT);
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Invalid email or password."));
+
+        String storedPassword = user.getPassword();
+        String enteredPassword = request.getPassword();
+
+        boolean validPassword;
+
+        if (storedPassword.startsWith("$2a$")
+                || storedPassword.startsWith("$2b$")
+                || storedPassword.startsWith("$2y$")) {
+
+            validPassword = passwordEncoder.matches(
+                    enteredPassword, storedPassword);
+
+        } else {
+            // One-time migration for the existing Admin account.
+            validPassword = user.getRole() == Role.ADMIN
+                    && storedPassword.equals(enteredPassword);
+
+            if (validPassword) {
+                user.setPassword(
+                        passwordEncoder.encode(enteredPassword));
+                userRepository.save(user);
+            }
+        }
+
+        if (!validPassword) {
+            throw new RuntimeException(
+                    "Invalid email or password.");
+        }
+
+        return user;
+    }
+
+    @Transactional
+    public void forgotPassword(ForgotPasswordRequest request) {
+
+        if (request.getNewPassword() == null
+                || request.getNewPassword().length() < 8) {
+            throw new IllegalArgumentException(
+                    "New password must contain at least 8 characters.");
+        }
+
+        String email = normalize(request.getEmail());
+        String name = normalize(request.getName());
+
+        if (email == null || name == null) {
+            throw new IllegalArgumentException(
+                    "Name and email are required.");
+        }
+
+        Role role;
+
+        try {
+            role = Role.valueOf(
+                    request.getRole().trim().toUpperCase(Locale.ROOT));
+        } catch (Exception e) {
+            throw new IllegalArgumentException(
+                    "Select Student or Faculty.");
+        }
+
+        if (role == Role.ADMIN) {
+            throw new IllegalArgumentException(
+                    "Admin password cannot be reset through this feature.");
+        }
+
+        User user;
+
+        if (role == Role.STUDENT) {
+
+            String rollNo = normalize(request.getRollNo());
+
+            if (rollNo == null) {
+                throw new IllegalArgumentException(
+                        "Student roll number is required.");
+            }
+
+            Student student = studentRepository
+                    .findByRollNo(request.getRollNo().trim())
+                    .orElseThrow(() ->
+                            new IllegalArgumentException(
+                                    "The provided identity details do not match."));
+
+            if (!name.equals(normalize(student.getName()))
+                    || !email.equals(normalize(student.getEmail()))) {
+                throw new IllegalArgumentException(
+                        "The provided identity details do not match.");
+            }
+
+            user = userRepository.findByEmail(email)
+                    .orElseThrow(() ->
+                            new IllegalArgumentException(
+                                    "No Student login account is linked to this profile."));
+
+        } else {
+
+            Faculty faculty = facultyRepository.findByEmail(email)
+                    .orElseThrow(() ->
+                            new IllegalArgumentException(
+                                    "The provided identity details do not match."));
+
+            if (!name.equals(normalize(faculty.getName()))) {
+                throw new IllegalArgumentException(
+                        "The provided identity details do not match.");
+            }
+
+            user = userRepository.findByEmail(email)
+                    .orElseThrow(() ->
+                            new IllegalArgumentException(
+                                    "No Faculty login account is linked to this profile."));
+        }
+
+        if (user.getRole() != role) {
+            throw new IllegalArgumentException(
+                    "The provided identity details do not match.");
+        }
+
+        user.setPassword(
+                passwordEncoder.encode(request.getNewPassword()));
+
+        userRepository.save(user);
+    }
+
+    public CurrentUserResponse getCurrentUser(String email) {
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Authenticated user not found."));
+
+        return new CurrentUserResponse(
+                user.getId(),
+                user.getName(),
+                user.getEmail(),
+                user.getRole().name()
+        );
+    }
+    private String normalize(String value) {
+        return value == null ? null :
+                value.trim().toLowerCase(Locale.ROOT);
+    }
+}
+
