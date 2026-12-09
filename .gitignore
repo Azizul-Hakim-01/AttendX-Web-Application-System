@@ -34,3 +34,6 @@ database-backups/
 # Private face-recognition data
 face-recognition-module/dataset/
 face-recognition-module/trainer/trainer.yml
+
+backend/src/main/resources/application.properties
+database/*.sql
